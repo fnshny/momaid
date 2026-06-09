@@ -4,7 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/reminder_model.dart';
 import '../services/notification_service.dart';
-
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 // ─── ReminderProvider ────────────────────────────────────────────────────────
 class ReminderProvider extends ChangeNotifier {
   bool _isLoading = false;
@@ -176,6 +177,106 @@ class UserProvider extends ChangeNotifier {
   String get role => 'Ibu Hamil';
   String get clinicName => 'Puskesmas Harapan';
 
+  // --- INISIALISASI GOOGLE SIGN IN (Versi Klasik 6.2.1) ---
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+  final GoogleSignIn _googleSignIn = GoogleSignIn();
+
+  // --- VARIABEL SEMENTARA UNTUK HPHT ALUR GOOGLE ---
+  String tempGoogleEmail = '';
+  String tempGoogleName = '';
+
+  // --- P3: GOOGLE LOGIN (ASLI SESUAI MODUL 14) ---
+  Future<String> loginWithGoogle() async {
+    _isLoading = true; notifyListeners();
+    try {
+      // 1. Dapatkan akun Google (menggunakan signIn() sesuai v6)
+      final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
+      
+      if (googleUser == null) {
+        _isLoading = false; notifyListeners();
+        return 'canceled'; // User membatalkan popup
+      }
+
+      // 2. Ambil ID Token
+      final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
+      final String? idToken = googleAuth.idToken;
+
+      if (idToken == null) {
+        throw Exception("ID Token tidak ditemukan");
+      }
+
+      // 3. Autentikasi dengan Firebase
+      final AuthCredential credential = GoogleAuthProvider.credential(
+        idToken: idToken,
+      );
+      await _auth.signInWithCredential(credential);
+
+      // 4. Kirim data ke backend PHP VPS (api_baru.php menggunakan register_google/check_google_email)
+      // Karena kita butuh HPHT jika user belum terdaftar, kita akan cek emailnya dulu
+      final res = await http.post(
+        Uri.parse('$apiUrl?action=check_google_email'),
+        body: json.encode({'email': googleUser.email}),
+      );
+
+      final data = json.decode(res.body);
+
+      if (data['status'] == 'found') {
+        // User sudah ada di VPS MySQL, langsung login
+        currentUserId = int.parse(data['user_id'].toString());
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('user_id', currentUserId!);
+        
+        _isLoggedIn = true;
+        await fetchProfile();
+        await _registerFcmToken();
+        return 'success';
+      } else {
+        // User belum terdaftar di VPS MySQL, simpan data ke temp dan minta HPHT
+        tempGoogleEmail = googleUser.email;
+        tempGoogleName = googleUser.displayName ?? 'Bunda';
+        return 'need_hpht';
+      }
+
+    } catch (e) {
+      if (kDebugMode) print('Google Login Error: $e');
+      return 'error';
+    } finally {
+      _isLoading = false; notifyListeners();
+    }
+  }
+
+  // --- P3: REGISTRASI GOOGLE (SETELAH ISI HPHT) ---
+  Future<bool> registerGoogleUser(String hpht) async {
+    _isLoading = true; notifyListeners();
+    try {
+      final res = await http.post(
+        Uri.parse('$apiUrl?action=register_google'),
+        body: json.encode({
+          'name': tempGoogleName,
+          'email': tempGoogleEmail,
+          'hpht': hpht
+        }),
+      );
+
+      final data = json.decode(res.body);
+      if (data['success'] == true) {
+        currentUserId = int.parse(data['user_id'].toString());
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt('user_id', currentUserId!);
+        
+        _isLoggedIn = true;
+        await fetchProfile();
+        await _registerFcmToken();
+        return true;
+      }
+    } catch (e) {
+      if (kDebugMode) print('Register Google Error: $e');
+    } finally {
+      _isLoading = false; notifyListeners();
+    }
+    return false;
+  }
+
   // --- P3: LOGIN ---
   Future<bool> login(String email, String password) async {
     _isLoading = true; notifyListeners();
@@ -193,6 +294,7 @@ class UserProvider extends ChangeNotifier {
         
         _isLoggedIn = true;
         await fetchProfile(); // Tarik profil langsung setelah login
+        await _registerFcmToken();
         return true;
       }
     } catch (e) {
@@ -221,6 +323,7 @@ class UserProvider extends ChangeNotifier {
         
         _isLoggedIn = true;
         await fetchProfile();
+        await _registerFcmToken();
         return true;
       }
     } catch (e) { 
@@ -239,10 +342,32 @@ class UserProvider extends ChangeNotifier {
       currentUserId = prefs.getInt('user_id');
       _isLoggedIn = true;
       await fetchProfile();
+      await _registerFcmToken();
     } else {
       _isLoggedIn = false;
     }
     notifyListeners();
+  }
+
+  // --- FCM: Registrasi Token ---
+  Future<void> _registerFcmToken() async {
+    if (currentUserId == null) return;
+    try {
+      final token = await NotificationService().getToken();
+      if (token != null) {
+        await http.post(
+          Uri.parse('$apiUrl?action=register_token&user_id=$currentUserId'),
+          body: json.encode({
+            'user_id': currentUserId.toString(),
+            'fcm_token': token,
+          }),
+          headers: {'Content-Type': 'application/json'}
+        );
+        if (kDebugMode) print('Token FCM dikirim ke VPS');
+      }
+    } catch (e) {
+      if (kDebugMode) print('Gagal mengirim token FCM: $e');
+    }
   }
 
   // --- P1 READ: AMBIL PROFIL & KALKULASI ---
@@ -300,6 +425,12 @@ class UserProvider extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('user_id');
     
+    // Logout dari Firebase dan Google
+    try {
+      await _googleSignIn.signOut();
+      await _auth.signOut();
+    } catch (_) {}
+
     _isLoggedIn = false;
     currentUserId = null;
     name = 'Memuat...';

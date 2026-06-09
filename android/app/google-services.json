@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "847916709691",
+    "project_id": "momaid-d7eed",
+    "storage_bucket": "momaid-d7eed.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:847916709691:android:bb8f3868592529e946a91e",
+        "android_client_info": {
+          "package_name": "com.example.tubes_pab_final"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "847916709691-10vbp75vq4c5v8645n9mpfgcine78h88.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.tubes_pab_final",
+            "certificate_hash": "142a0ef29f6d61be0fa1121e1dbabc3df81698db"
+          }
+        },
+        {
+          "client_id": "847916709691-b2vjid36q8iakrenn5hhia2vqskmnfnd.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBg5d5HKDG6UI_RiHONEfrYBSee_jCak0U"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "847916709691-aofaqhrp5inofdlrjac1188p627vo07h.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

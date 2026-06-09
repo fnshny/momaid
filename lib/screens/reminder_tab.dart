@@ -5,11 +5,26 @@ import '../theme/app_theme.dart';
 import '../models/reminder_model.dart';
 import 'package:intl/intl.dart';
 import '../services/notification_service.dart';
+import '../widgets/add_reminder_sheet.dart';
 
-class ReminderTab extends StatelessWidget {
+class ReminderTab extends StatefulWidget {
   const ReminderTab({super.key});
 
+  @override
+  State<ReminderTab> createState() => _ReminderTabState();
+}
+
+class _ReminderTabState extends State<ReminderTab> {
   static const _filters = ['All', 'Vitamins', 'Medical', 'Hydration', 'Nutrition'];
+
+  @override
+  void initState() {
+    super.initState();
+    // Tarik data terbaru setiap kali tab pengingat dibuka
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<ReminderProvider>().fetchReminders();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,45 +63,53 @@ class ReminderTab extends StatelessWidget {
                 child: provider.isLoading
                   ? const Center(child: CircularProgressIndicator(
                       color: AppColors.primary))
-                  : provider.reminders.isEmpty
-                    ? _EmptyState()
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-                        itemCount: provider.reminders.length,
-                        itemBuilder: (ctx, i) {
-                          final r = provider.reminders[i];
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: Dismissible(
-                              key: Key(r.id),
-                              direction: DismissDirection.endToStart,
-                              background: Container(
-                                alignment: Alignment.centerRight,
-                                padding: const EdgeInsets.only(right: 20),
-                                decoration: BoxDecoration(
-                                  color: Colors.red.shade400,
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                                child: const Icon(Icons.delete_outline, color: Colors.white, size: 28),
-                              ),
-                              onDismissed: (_) {
-                                provider.deleteReminder(r.id);
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: const Text('Pengingat dihapus'),
-                                    backgroundColor: AppColors.primary,
-                                    behavior: SnackBarBehavior.floating,
+                  : RefreshIndicator(
+                      onRefresh: () => provider.fetchReminders(),
+                      child: provider.reminders.isEmpty
+                        ? Stack(
+                            children: [
+                              ListView(), // Diperlukan agar RefreshIndicator bisa ditarik walau kosong
+                              _EmptyState(),
+                            ],
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                            itemCount: provider.reminders.length,
+                            itemBuilder: (ctx, i) {
+                              final r = provider.reminders[i];
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: Dismissible(
+                                  key: Key(r.id),
+                                  direction: DismissDirection.endToStart,
+                                  background: Container(
+                                    alignment: Alignment.centerRight,
+                                    padding: const EdgeInsets.only(right: 20),
+                                    decoration: BoxDecoration(
+                                      color: Colors.red.shade400,
+                                      borderRadius: BorderRadius.circular(18),
+                                    ),
+                                    child: const Icon(Icons.delete_outline, color: Colors.white, size: 28),
                                   ),
-                                );
-                              },
-                              child: _ReminderDetailCard(
-                                reminder: r,
-                                onToggle: () => provider.toggleDone(r.id),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
+                                  onDismissed: (_) {
+                                    provider.deleteReminder(r.id);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: const Text('Pengingat dihapus'),
+                                        backgroundColor: AppColors.primary,
+                                        behavior: SnackBarBehavior.floating,
+                                      ),
+                                    );
+                                  },
+                                  child: _ReminderDetailCard(
+                                    reminder: r,
+                                    onToggle: () => provider.toggleDone(r.id),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                    ),
               ),
             ],
           ),
@@ -104,74 +127,11 @@ class ReminderTab extends StatelessWidget {
   }
 
   void _showAddDialog(BuildContext context) {
-    final titleController = TextEditingController();
-    final timeController = TextEditingController(text: '08:00');
-    ReminderCategory selectedCategory = ReminderCategory.vitamin;
-
-    showDialog(
+    showModalBottomSheet(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setState) {
-          return AlertDialog(
-            title: const Text('Tambah Pengingat Baru'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleController,
-                  decoration: const InputDecoration(labelText: 'Judul (cth: Minum Obat)'),
-                ),
-                TextField(
-                  controller: timeController,
-                  decoration: const InputDecoration(labelText: 'Waktu (cth: 08:00)'),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<ReminderCategory>(
-                  value: selectedCategory,
-                  items: ReminderCategory.values.map((cat) {
-                    final label = cat.toString().split('.').last;
-                    return DropdownMenuItem(
-                      value: cat,
-                      child: Text(label.replaceFirst(label[0], label[0].toUpperCase())),
-                    );
-                  }).toList(),
-                  onChanged: (val) {
-                    if (val != null) setState(() => selectedCategory = val);
-                  },
-                  decoration: const InputDecoration(labelText: 'Kategori'),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('Batal'),
-              ),
-              ElevatedButton(
-                onPressed: () {
-                  if (titleController.text.isNotEmpty) {
-                    final newReminder = ReminderModel(
-                      id: DateTime.now().millisecondsSinceEpoch.toString(), // ID sementara
-                      title: titleController.text,
-                      time: timeController.text,
-                      category: selectedCategory,
-                    );
-                    context.read<ReminderProvider>().addReminder(newReminder);
-                    Navigator.pop(ctx);
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: const Text('Pengingat berhasil ditambahkan!'),
-                        backgroundColor: AppColors.primary,
-                      ),
-                    );
-                  }
-                },
-                child: const Text('Simpan'),
-              ),
-            ],
-          );
-        }
-      ),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const AddReminderSheet(),
     );
   }
 }

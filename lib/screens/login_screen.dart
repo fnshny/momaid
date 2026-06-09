@@ -52,7 +52,125 @@ Future<void> _login() async {
   }
 
   Future<void> _loginGoogle() async {
-    // TODO: panggil AuthService.loginWithGoogle()
+    final status = await context.read<UserProvider>().loginWithGoogle();
+    if (!mounted) return;
+
+    if (status == 'success') {
+      context.read<ReminderProvider>().fetchReminders();
+      Navigator.pushReplacementNamed(context, '/home');
+    } else if (status == 'need_hpht') {
+      _showHphtDialog();
+    } else if (status == 'error') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Login Google gagal atau dibatalkan.')),
+      );
+    }
+  }
+
+  void _showHphtDialog() {
+    DateTime? selectedDate;
+    bool dialogLoading = false;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              title: Text(
+                'Halo Bunda ${context.read<UserProvider>().tempGoogleName}!',
+                style: const TextStyle(fontFamily: 'Inter', fontWeight: FontWeight.bold, fontSize: 18),
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    'Mohon pilih tanggal Hari Pertama Haid Terakhir (HPHT) untuk menghitung usia kehamilan.',
+                    style: TextStyle(fontFamily: 'Inter', fontSize: 14),
+                  ),
+                  const SizedBox(height: 16),
+                  InkWell(
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: context,
+                        initialDate: DateTime.now(),
+                        firstDate: DateTime(2023),
+                        lastDate: DateTime.now(),
+                      );
+                      if (picked != null) {
+                        setDialogState(() => selectedDate = picked);
+                      }
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: const Color(0xFFE0E0E5)),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            selectedDate == null 
+                              ? 'Pilih Tanggal HPHT' 
+                              : '${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}',
+                            style: TextStyle(
+                              fontFamily: 'Inter',
+                              color: selectedDate == null ? AppColors.textPlaceholder : const Color(0xFF33334D),
+                              fontSize: 14,
+                            ),
+                          ),
+                          const Icon(Icons.calendar_today, color: AppColors.primary, size: 20),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              actions: [
+                if (dialogLoading)
+                  const CircularProgressIndicator()
+                else ...[
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Batal'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () async {
+                      if (selectedDate == null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Pilih tanggal HPHT terlebih dahulu.')),
+                        );
+                        return;
+                      }
+                      setDialogState(() => dialogLoading = true);
+                      
+                      final dateStr = '${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}';
+                      final success = await context.read<UserProvider>().registerGoogleUser(dateStr);
+                      
+                      if (!ctx.mounted) return;
+                      if (success) {
+                        context.read<ReminderProvider>().fetchReminders();
+                        Navigator.pop(ctx);
+                        Navigator.pushReplacementNamed(context, '/home');
+                      } else {
+                        setDialogState(() => dialogLoading = false);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Gagal menyimpan profil.')),
+                        );
+                      }
+                    },
+                    child: const Text('Lanjut'),
+                  ),
+                ]
+              ],
+            );
+          }
+        );
+      }
+    );
   }
 
   @override
